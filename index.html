@@ -1158,13 +1158,205 @@ gen(c){const{w,h,R,N,p,S}=c;
 }});
 for(const id of['blank'])GENERATORS.push(GENERATORS.splice(GENERATORS.findIndex(g=>g.id===id),1)[0]);
 
+/* ---------- loops & weaves ---------- */
+const LOOPS='Loops & weaves';
+const gcd=(a,b)=>b?gcd(b,a%b):a;
+/* a toothed wheel rolling inside (or outside) a toothed ring, with the pen in a hole of the wheel */
+function trochoid(ring,wheel,hole,outside){const turns=wheel/gcd(ring,wheel),Rg=ring,r=wheel,d=hole*r,k=outside?Rg+r:Rg-r,steps=Math.min(30000,Math.ceil(turns*Math.max(1,Math.abs(k/r))*70)),q=[];let mx=1e-9;
+  for(let i=0;i<=steps;i++){const t=TAU*turns*i/steps,x=k*Math.cos(t)+(outside?-d:d)*Math.cos(k/r*t),y=k*Math.sin(t)-d*Math.sin(k/r*t);q.push([x,y]);mx=Math.max(mx,Math.hypot(x,y))}
+  return q.map(v=>[v[0]/mx,v[1]/mx])}
+const place=(q,cx,cy,s,a)=>{const cs=Math.cos(a)*s,sn=Math.sin(a)*s;return q.map(v=>[cx+v[0]*cs-v[1]*sn,cy+v[0]*sn+v[1]*cs])};
+
+G({id:'spiro',group:LOOPS,name:'Spiral Gears',blurb:'Gear-drawn rosettes: one, layered, in rows, as a wreath or overlapping',pens:['Gear one','Gear two','Gear three','Rings'],
+params:[se('layout','Layout',{layers:'Layered rosette',single:'One figure',grid:'Collection',wreath:'Wreath',scatter:'Overlapping'},'layers'),se('roll','Wheel rolls',{inside:'Inside the ring',outside:'Outside the ring',mix:'Both'},'mix'),
+ ck('auto','Let the seed choose the gears',true),sl('ring','Ring teeth (if not seeded)',24,150,105),sl('wheel','Wheel teeth (if not seeded)',5,100,44),sl('hole','Pen hole %',10,130,80),
+ sl('layers','Layers',1,6,3),sl('copies','Turned copies',1,12,3),sl('across','Across (collection)',2,7,3),ck('frame','Gear rings',true)],
+gen(c){const{w,h,R,p,S}=c;
+  const m=Math.min(w,h)/2*.96,cx=w/2,cy=h/2;
+  const gears=()=>{if(!p.auto)return[p.ring,p.wheel,p.hole/100];let ring,wheel,n=0;let petals,tries=0;do{ring=R.pick([96,105,120,144,150,72,84,90]);wheel=R.int(12,Math.round(ring*.72));n=wheel/gcd(ring,wheel);petals=ring/gcd(ring,wheel)}while((n<3||n>11||petals<7||petals>26)&&++tries<400);return[ring,wheel,p.hole/100*R.range(.8,1.35)]};
+  const out=()=>p.roll==='outside'||(p.roll==='mix'&&R.chance(.35));
+  const figure=(x,y,r,pen,o=gears(),outside=out(),spin=R()*TAU)=>{const[ring,wheel,hole]=o,q=trochoid(ring,wheel,hole,outside),step=TAU/(ring/gcd(ring,wheel))/(p.layout==='grid'?Math.min(2,p.copies):p.copies);
+    for(let k=0,n=p.layout==='grid'?Math.min(2,p.copies):p.copies;k<n;k++)c.add(pen,place(q,x,y,r*(1-k*.015),spin+k*step))};
+  if(p.layout==='single')figure(cx,cy,m,0);
+  else if(p.layout==='layers'){let r=m;for(let i=0;i<p.layers;i++){figure(cx,cy,r,i%3);r*=R.range(.6,.76)}}
+  else if(p.layout==='grid'){const cw=w/p.across,down=Math.max(1,Math.round(h/cw)),chh=h/down;for(let j=0;j<down;j++)for(let i=0;i<p.across;i++){const r=Math.min(cw,chh)/2*.9;for(let k=0;k<Math.min(2,p.layers);k++)figure((i+.5)*cw,(j+.5)*chh,r*Math.pow(.52,k),(i+j+k)%3);if(p.frame)c.add(3,circle((i+.5)*cw,(j+.5)*chh,r*1.05))}return}
+  else if(p.layout==='wreath'){const n=R.int(7,12),r=m*.72,small=Math.min(m-r,r*Math.sin(Math.PI/n)*1.15),o=gears(),side=out();for(let i=0;i<n;i++){const a=i/n*TAU;figure(cx+Math.cos(a)*r,cy+Math.sin(a)*r,small,i%2,o,side,a)}
+    for(let i=0;i<Math.min(p.layers,3);i++)figure(cx,cy,(r-small*1.05)*Math.pow(.68,i),2)}
+  else{const made=[];for(let t=0;t<400&&made.length<p.layers*3+2;t++){const r=m*R.range(.2,.55),x=R.range(r*.6,w-r*.6),y=R.range(r*.6,h-r*.6);if(made.some(q=>Math.hypot(q[0]-x,q[1]-y)<(q[2]+r)*.62))continue;made.push([x,y,r]);figure(x,y,r,made.length%3)}return}
+  if(p.frame){const r=m*1.02;c.add(3,circle(cx,cy,r));const teeth=p.ring;for(let i=0;i<teeth;i++){const a=i/teeth*TAU,b=(i+.5)/teeth*TAU,e=(i+1)/teeth*TAU,o=r+2*S;c.add(3,[[cx+Math.cos(a)*r,cy+Math.sin(a)*r],[cx+Math.cos(b)*o,cy+Math.sin(b)*o],[cx+Math.cos(e)*r,cy+Math.sin(e)*r]])}}
+}});
+
+/* ===== WOVEN RIBBONS: bands of parallel lines, woven over and under, turning back in hairpin loops ===== */
+G({id:'weave',group:LOOPS,name:'Woven Ribbons',blurb:'Striped bands weaving over and under, looping back at the edges',pens:['Main lines','Offset shadow','Edge lines','Extra'],
+params:[sl('zoom','Size on the page %',30,500,100,5),sl('panx','Move left ↔ right %',-100,100,0),sl('pany','Move up ↕ down %',-100,100,0),sl('across','Bands one way',2,16,8),sl('down','Bands the other way',2,16,8),sl('lines','Lines per band',3,20,9),sl('width','Band width %',40,95,78),sl('angle','Angle',0,90,38),sl('loop','Uneven loops',0,100,60),
+ se('weave','Weave',{plain:'Over one, under one',twill:'Over two, under two',random:'Random'},'plain'),se('colour','Colouring',{twin:'Offset shadow + edges',edges:'Coloured edges',stripes:'Striped lines',bands:'Two directions',one:'One pen'},'twin'),
+ sl('shift','Shadow offset (mm)',.2,2,.6,.1),ck('fill','Fill the whole page',false)],
+gen(c){const{w,h,R,p,S}=c;
+  const P=10,W=P*p.width/100,K=p.lines,nx=p.across,ny=p.down,strokes=[];
+  const off=k=>-W/2+W*k/(K-1);
+  const over=[];for(let i=0;i<nx;i++){over.push([]);for(let j=0;j<ny;j++)over[i].push(p.weave==='plain'?(i+j)%2===0:p.weave==='twill'?(i+j)%4<2:R.chance(.5))}
+  /* one family of bands; flip swaps x and y for the other family */
+  const family=(n,m,flip)=>{const T=(u,v)=>flip?[v,u]:[u,v],lo=-P/2,hi=(m-1)*P+P/2,ends=[[],[]];
+    for(let side=0;side<2;side++){for(let i=0;i<n;i++)ends[side][i]={d:P*(.5+R()*p.loop/100*1.5),loop:false};
+      for(let i=side;i+1<n;i+=2){const d=P*(.15+R()*p.loop/100*2.4);ends[side][i]={d,loop:true,to:i+1};ends[side][i+1]={d,loop:true,skip:true}}}
+    for(let i=0;i<n;i++){const y0=lo-ends[0][i].d,y1=hi+ends[1][i].d;
+      for(let k=0;k<K;k++){const u=i*P+off(k);let from=y0;
+        for(let j=0;j<m;j++){const top=flip?over[j][i]:over[i][j];if(flip?top:!top){const a=j*P-W/2-P*.05,b=j*P+W/2+P*.05;if(a>from)strokes.push({k,flip,pts:[T(u,from),T(u,a)]});from=b}}
+        if(y1>from)strokes.push({k,flip,pts:[T(u,from),T(u,y1)]})}
+      for(const side of[0,1]){const e=ends[side][i];if(!e.loop||e.skip)continue;const mid=i*P+P/2,y=side?y1:y0,sg=side?1:-1;
+        for(let k=0;k<K;k++){const r=P/2-off(k),q=[];for(let t=0;t<=48;t++){const a=Math.PI*t/48;q.push(T(mid-Math.cos(a)*r,y+sg*Math.sin(a)*r))}strokes.push({k,flip,pts:q})}}}};
+  family(nx,ny,false);family(ny,nx,true);
+  /* rotate, then fit to the sheet */
+  const a=p.angle*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a),mx=(nx-1)*P/2,my=(ny-1)*P/2;
+  let ex=1e-6,ey=1e-6;for(const s of strokes){s.pts=s.pts.map(v=>{const x=v[0]-mx,y=v[1]-my,q=[x*cs-y*sn,x*sn+y*cs];ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]));return q})}
+  /* 100% either fits the whole weave on the page, or is just big enough that the weaving covers every corner */
+  const cover=Math.max((w*Math.abs(cs)+h*Math.abs(sn))/(nx*P),(w*Math.abs(sn)+h*Math.abs(cs))/(ny*P));
+  const k_=(p.fill?cover*1.01:Math.min(w/2/ex,h/2/ey)*.97)*p.zoom/100,sh=p.shift*S,dx=w/2+p.panx/100*w/2,dy=h/2+p.pany/100*h/2;
+  for(const s of strokes){const q=s.pts.map(v=>[dx+v[0]*k_,dy+v[1]*k_]),edge=s.k===0||s.k===K-1;
+    let pen=0;if(p.colour==='stripes')pen=s.k%3;else if(p.colour==='bands')pen=s.flip?2:0;else if(p.colour!=='one'&&edge)pen=2;
+    c.add(pen,q);if(p.colour==='twin'&&!edge)c.add(1,q.map(v=>[v[0]+sh*.8,v[1]+sh*.5]))}
+}});
+for(const id of['blank'])GENERATORS.push(GENERATORS.splice(GENERATORS.findIndex(g=>g.id===id),1)[0]);
+
+/* ---------- real places, drawn from OpenStreetMap data ----------
+   Nothing is requested until the user presses a button. Place search uses the Photon geocoder and map
+   shapes come from the Overpass API. Both are free shared services: please keep use light.
+   Server addresses can be changed in the app (Map servers) without editing this file. */
+const SERVERS={search:'https://photon.komoot.io/api/',map:'https://overpass-api.de/api/interpreter'};
+try{Object.assign(SERVERS,JSON.parse(localStorage.getItem('linewright-servers')||'{}'))}catch(e){}
+const MAP={data:null,status:'',results:[],busy:false,cache:new Map(),query:''};
+const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
+/* 1 main roads, 2 + streets, 3 + paths, 4 + buildings. Large areas are limited so downloads stay small. */
+const tierFor=(detail,width)=>Math.min(detail,width<=3500?4:width<=6000?3:width<=12000?2:1);
+
+/* accepts "37.5665, 126.9780" or a full Google Maps address; returns null for ordinary place names */
+function parseSpot(s){s=s.trim();let z=null,m;
+  const zm=s.match(/@-?[\d.]+,-?[\d.]+,([\d.]+)z/);if(zm)z=+zm[1];
+  m=s.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/)||s.match(/@(-?[\d.]+),(-?[\d.]+)/)||s.match(/[?&](?:q|ll|query|center)=(-?[\d.]+)(?:,|%2C)\s*(-?[\d.]+)/i)||s.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if(!m)return null;const lat=+m[1],lon=+m[2];if(!(Math.abs(lat)<=85&&Math.abs(lon)<=180))return null;
+  return{lat,lon,width:z?clamp(Math.round(156543*Math.cos(lat*Math.PI/180)/Math.pow(2,z)*900),200,20000):null}}
+
+function viewBox(p,w,h,pad){const W=p.width,H=W*h/w,a=p.rotate*Math.PI/180,hx=(Math.abs(Math.cos(a))*W+Math.abs(Math.sin(a))*H)/2*pad,hy=(Math.abs(Math.sin(a))*W+Math.abs(Math.cos(a))*H)/2*pad;
+  const lat=p.lat+p.north/100*H/M_LAT,lon=p.lon+p.east/100*W/mLon(p.lat);return{lat,lon,s:lat-hy/M_LAT,n:lat+hy/M_LAT,w:lon-hx/mLon(lat),e:lon+hx/mLon(lat)}}
+
+function overpassQuery(b,tier){const box_=`(${b.s.toFixed(5)},${b.w.toFixed(5)},${b.n.toFixed(5)},${b.e.toFixed(5)})`;
+  const roads=['motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link','residential|unclassified|living_street|pedestrian|road|secondary_link|tertiary_link','service|footway|path|cycleway|steps|track|bridleway|corridor'].slice(0,Math.min(3,tier)).join('|');
+  const q=[`way["highway"~"^(${roads})$"]`,'way["natural"="water"]','relation["natural"="water"]','way["natural"="coastline"]','way["waterway"~"^(river|canal|riverbank)$"]','relation["waterway"="riverbank"]','way["railway"~"^(rail|light_rail|subway|tram)$"]'];
+  if(tier>=2)q.push('way["leisure"~"^(park|garden)$"]','relation["leisure"~"^(park|garden)$"]','way["natural"="wood"]','way["landuse"~"^(forest|recreation_ground)$"]','way["waterway"="stream"]');
+  if(tier>=4)q.push('way["building"]','relation["building"]');
+  return `[out:json][timeout:60][maxsize:134217728];(${q.map(s=>s+box_+';').join('')});out geom;`}
+
+/* turn the reply into plain lists of lines, sorted by what they are */
+function readMap(json){const F=[];for(const el of json.elements||[]){const t=el.tags||{};
+    const kind=t.building?'building':t.highway?'road':t.railway?'rail':(t.natural==='water'||t.waterway==='riverbank')?'water':t.natural==='coastline'?'coast':t.waterway?'stream':(t.leisure||t.landuse||t.natural==='wood')?'green':null;
+    if(!kind||(t.tunnel&&t.tunnel!=='no'))continue;
+    const geo=el.type==='way'?[el.geometry]:(el.members||[]).filter(m=>m.geometry).map(m=>m.geometry);
+    const lines=geo.filter(Boolean).map(g=>g.filter(Boolean).map(q=>[q.lon,q.lat])).filter(l=>l.length>1);
+    if(!lines.length)continue;
+    const cls=kind!=='road'?0:/motorway|trunk|primary/.test(t.highway)?3:/secondary|tertiary/.test(t.highway)?2:/service|foot|path|cycle|steps|track|bridle|corridor/.test(t.highway)?0:1;
+    F.push({kind,cls,name:t['name:en']||t.name||'',lines})}
+  return F}
+
+/* horizontal hatching of an area given as the edges of its outlines */
+function hatchArea(lines,gap,draw,slope=0){const E=[];for(const l of lines)for(let i=1;i<l.length;i++)E.push([l[i-1][0],l[i-1][1]-slope*l[i-1][0],l[i][0],l[i][1]-slope*l[i][0]]);
+  if(!E.length)return;let y0=1e9,y1=-1e9;for(const e of E){y0=Math.min(y0,e[1],e[3]);y1=Math.max(y1,e[1],e[3])}
+  if((y1-y0)/gap>4000)return;
+  for(let y=Math.ceil(y0/gap)*gap+.001;y<y1;y+=gap){const xs=[];for(const[ax,ay,bx,by]of E)if((ay>y)!==(by>y))xs.push(ax+(y-ay)/(by-ay)*(bx-ax));xs.sort((a,b)=>a-b);
+    for(let i=0;i+1<xs.length;i+=2)if(xs[i+1]-xs[i]>.4)draw([[xs[i],y+slope*xs[i]],[xs[i+1],y+slope*xs[i+1]]])}}
+
+G({id:'place',group:'Real places',name:'Real Place Map',blurb:'A real town or neighbourhood, from OpenStreetMap',pens:['Roads','Buildings','Water & rail','Parks'],
+params:[sl('width','Zoom: ground across the page (m)',200,20000,1500,50),sl('detail','Detail (1 main roads … 4 buildings)',1,4,4),sl('east','Move west ↔ east %',-50,50,0),sl('north','Move south ↔ north %',-50,50,0),sl('rotate','Rotate',-180,180,0),
+ se('roads','Road style',{double:'Double-line main roads',single:'Single lines',bold:'Bold main roads'},'double'),sl('shade','Shaded buildings %',0,100,0),ck('water','Fill water with lines',true),ck('parks','Park texture',true),ck('rail','Railways',true),ck('names','Street names',false),ck('credit','OpenStreetMap credit on the drawing',true),
+ {k:'lat',type:'hidden',def:37.5665,min:-85,max:85},{k:'lon',type:'hidden',def:126.978,min:-180,max:180}],
+gen(c){const{w,h,R,p,S}=c;
+  const credit=()=>{if(!p.credit)return;const t='Map data © OpenStreetMap contributors',size=clamp(1.6*S,1.6,8),tw=textWidth(t,'sans',size),x=w-tw-size,y=h-size*.9;
+    c.knock([[x,y-size*.5],[x+tw,y-size*.5]],size*1.2);for(const q of textPaths(t,'sans',size,x,y))c.addTop(0,q)};
+  const D=MAP.data;if(!D)return;
+  const v=viewBox(p,w,h,1),k=w/p.width,a=p.rotate*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a),tier=tierFor(p.detail,p.width);
+  const proj=l=>l.map(q=>{const x=(q[0]-v.lon)*mLon(v.lat)*k,y=-(q[1]-v.lat)*M_LAT*k;return[w/2+x*cs-y*sn,h/2+x*sn+y*cs]});
+  const seen=l=>{let a0=1e9,b0=1e9,a1=-1e9,b1=-1e9;for(const q of l){a0=Math.min(a0,q[0]);b0=Math.min(b0,q[1]);a1=Math.max(a1,q[0]);b1=Math.max(b1,q[1])}return a1>0&&a0<w&&b1>0&&b0<h};
+  const F=D.features.map(f=>({...f,lines:f.lines.map(proj)})).filter(f=>f.lines.some(seen));
+  const need=f=>f.kind==='road'?f.cls>=2||(f.cls===1&&tier>=2)||(f.cls===0&&tier>=3):f.kind==='building'?tier>=4:true;
+  const mains=new Hash(3*S),half=f=>(f.cls===3?.9:.6)*Math.sqrt(S);
+  const wide=f=>f.kind==='road'&&f.cls>=2&&p.roads!=='single';
+  let id=0;for(const f of F)if(wide(f)){f.id=id++;for(const l of f.lines)for(const q of densify(l,.5*S))if(q[0]>-5&&q[0]<w+5&&q[1]>-5&&q[1]<h+5)mains.add(q[0],q[1],f.id)}
+  const underMain=(x,y,skip)=>mains.near(x,y,.75*Math.sqrt(S),skip);
+  for(const f of F){if(!need(f))continue;
+    if(f.kind==='road'){for(const l of f.lines){
+        if(wide(f)){const d=densify(l,.6*S),hw=half(f);
+          if(p.roads==='double'){for(const s of[1,-1])for(const q of clipFn(offsetPath(d,hw*s),(x,y)=>!mains.near(x,y,hw*.9,f.id)))c.add(0,q)}
+          else for(const s of[-.4,0,.4])c.add(0,offsetPath(d,s*hw))}
+        else for(const q of p.roads==='single'?[l]:clipFn(l,(x,y)=>!underMain(x,y,-1),.7*S))c.add(0,q)}}
+    else if(f.kind==='building'){for(const l of f.lines)c.add(1,l);
+      if(p.shade){const key=Math.abs(Math.sin(f.lines[0][0][0]*12.9898+f.lines[0][0][1]*78.233))*43758.5453%1;if(key*100<p.shade)hatchArea(f.lines,.7*S,q=>c.add(1,q),1)}}
+    else if(f.kind==='water'){for(const l of f.lines)c.add(2,l);if(p.water)hatchArea(f.lines,1.3*S,q=>c.add(2,q))}
+    else if(f.kind==='coast'||f.kind==='stream'){for(const l of f.lines)c.add(2,l)}
+    else if(f.kind==='rail'){if(p.rail)for(const l of f.lines){c.add(2,l);const al=along(l);for(let s=0;s<al.len;s+=2.4*S){const o=al.at(s),t=.8*S;c.add(2,[[o.x-o.ty*t,o.y+o.tx*t],[o.x+o.ty*t,o.y-o.tx*t]])}}}
+    else{for(const l of f.lines)for(const q of dashes(l,2*S,1*S))c.add(3,q);
+      if(p.parks)hatchArea(f.lines,2.6*S,q=>{for(let x=q[0][0]+1.2*S;x<q[1][0]-S;x+=3*S)c.add(3,circle(x,q[0][1],.5*S,0,TAU,8))})}}
+  if(p.names){const size=1.7*S,done=new Set(),used=[];
+    const named=F.filter(f=>f.kind==='road'&&f.name&&need(f)).flatMap(f=>f.lines.map(l=>({f,l,len:plen(l)}))).sort((a,b)=>b.f.cls-a.f.cls||b.len-a.len);
+    for(const{f,l}of named){if(done.has(f.name))continue;const name=cleanText(f.name);
+      if([...name].some(ch=>ch!==' '&&!FONTS.sans.g[ch]&&!FONTS.sans.g[ch.normalize('NFD')[0]]))continue;
+      const need_=textWidth(name,'sans',size)+name.length*size*.08+1;
+      for(const part of clipRect(l,3,3,w-3,h-3)){if(plen(part)<need_*1.15)continue;let path=part[0][0]>part[part.length-1][0]?part.slice().reverse():part;
+        const al=along(path),s0=(al.len-need_)/2,seg=[];for(let s=s0;s<=s0+need_;s+=1){const o=al.at(s);seg.push([o.x,o.y])}seg.push([al.at(s0+need_).x,al.at(s0+need_).y]);
+        const mid=seg[seg.length>>1];if(used.some(u=>Math.hypot(u[0]-mid[0],u[1]-mid[1])<need_*.8))continue;
+        used.push(mid);done.add(f.name);c.knock(seg,size*.95);for(const q of textAlongPath(seg,name,'sans',size,0,true).paths)c.addTop(0,q);break}}}
+  credit()}
+});
+for(const id of['blank'])GENERATORS.push(GENERATORS.splice(GENERATORS.findIndex(g=>g.id===id),1)[0]);
+
+/* ---------- the search box and downloads for Real Place Map ---------- */
+function mapNeed(){const p=params(),[W,H]=paperSize(),m=+st.margin||0;return{p,w:Math.max(10,W-2*m),h:Math.max(10,H-2*m),tier:tierFor(p.detail,p.width)}}
+function mapCovers(){const D=MAP.data;if(!D)return false;const n=mapNeed(),b=viewBox(n.p,n.w,n.h,1);return D.tier>=n.tier&&b.s>=D.box.s&&b.n<=D.box.n&&b.w>=D.box.w&&b.e<=D.box.e}
+function mapNote(){const el=$('mapStatus');if(!el)return;let t=MAP.status;
+  if(!MAP.busy&&!t){const n=mapNeed();t=!MAP.data?'Search for a place, or press “Get map data” for the current spot.':!mapCovers()?'This view needs more map. Press “Get map data”.':n.tier<n.p.detail?'Zoomed out this far, detail is limited to keep the download small. Zoom in for more.':''}
+  el.textContent=t}
+async function getMap(){if(MAP.busy)return;const{p,w,h,tier}=mapNeed(),b=viewBox(p,w,h,1.3),query=overpassQuery(b,tier);
+  MAP.busy=true;MAP.status='Downloading map data… this can take up to a minute.';mapNote();
+  try{let features=MAP.cache.get(query);
+    if(!features){const res=await fetch(SERVERS.map,{method:'POST',body:new URLSearchParams({data:query})});
+      if(res.status===429)throw new Error('The free map server is busy. Wait a minute, then try again.');
+      if(res.status===504)throw new Error('The map server timed out. Zoom in or lower the detail.');
+      if(!res.ok)throw new Error('The map server answered with error '+res.status+'.');
+      const json=await res.json();if(json.remark&&/error/i.test(json.remark))throw new Error('That area was too big for the map server. Zoom in or lower the detail.');
+      features=readMap(json);MAP.cache.set(query,features);if(MAP.cache.size>4)MAP.cache.delete(MAP.cache.keys().next().value)}
+    MAP.data={box:b,tier,features};MAP.status=features.length?'':'Nothing is mapped here yet. Try another spot.';update()}
+  catch(e){MAP.status=e instanceof TypeError?'Could not reach the map server. Check your connection, or try again later.':e.message}
+  MAP.busy=false;mapNote()}
+function goTo(lat,lon,width){const p=params();p.lat=lat;p.lon=lon;p.east=0;p.north=0;p.rotate=0;if(width)p.width=clamp(Math.round(width/50)*50,200,20000);MAP.results=[];MAP.status='';buildParams();update(true);getMap()}
+async function findPlace(){const q=$('mapQuery').value.trim();MAP.query=q;if(!q||MAP.busy)return;
+  const spot=parseSpot(q);if(spot){goTo(spot.lat,spot.lon,spot.width);return}
+  if(/^https?:/i.test(q)){MAP.status='That link has no position in it. Open it in Google Maps, then copy the long address from the address bar.';mapNote();return}
+  MAP.busy=true;MAP.status='Searching…';mapNote();
+  try{const res=await fetch(SERVERS.search+'?limit=5&lang=en&q='+encodeURIComponent(q));if(!res.ok)throw new Error('Search answered with error '+res.status+'.');
+    MAP.results=((await res.json()).features||[]).filter(f=>f.geometry&&f.geometry.coordinates).map(f=>{const pr=f.properties||{},e=pr.extent;
+      const[lon,lat]=f.geometry.coordinates;return{lat:+lat,lon:+lon,title:String(pr.name||q),sub:[pr.osm_value,pr.city,pr.state,pr.country].filter(Boolean).join(', '),
+        width:e?clamp(Math.abs(e[2]-e[0])*mLon(+lat),600,4000):1500}});
+    MAP.status=MAP.results.length?'Choose the right one:':'No place found. Try adding the country, or paste coordinates.'}
+  catch(e){MAP.status=e instanceof TypeError?'Could not reach the search server. You can still paste coordinates or a Google Maps link.':e.message}
+  MAP.busy=false;buildParams()}
+function mapPanel(box_){const wrap=document.createElement('div');wrap.style.cssText='display:grid;gap:7px';
+  wrap.innerHTML=`<label>Place, coordinates or Google Maps link<input id="mapQuery" placeholder="e.g. Kyoto, or 37.5665, 126.9780" autocomplete="off"></label>
+  <div class="two"><button class="go" id="mapFind">Search</button><button id="mapGet">Get map data</button></div>
+  <div class="hint" id="mapStatus" role="status"></div><div id="mapResults" style="display:grid;gap:5px"></div>
+  <div class="hint">Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:inherit">OpenStreetMap contributors</a>. Free shared servers, so search only when you need to.</div>
+  <details><summary style="padding-left:0">Map servers</summary><div class="body" style="padding:0"><label>Search<input id="srvSearch"></label><label>Map data<input id="srvMap"></label></div></details>`;
+  box_.appendChild(wrap);
+  $('mapQuery').value=MAP.query;$('mapQuery').onkeydown=e=>{if(e.key==='Enter')findPlace()};$('mapFind').onclick=findPlace;$('mapGet').onclick=()=>{MAP.status='';getMap()};
+  for(const r of MAP.results){const b=document.createElement('button');b.style.textAlign='left';b.textContent=r.title;const s=document.createElement('div');s.className='hint';s.textContent=r.sub;b.appendChild(s);
+    b.onclick=()=>{/* fill in the title, but never overwrite words the user typed */if(!st.title.trim()||st.title===MAP.autoTitle){st.title=MAP.autoTitle=r.title;$('title').value=r.title}goTo(r.lat,r.lon,r.width)};$('mapResults').appendChild(b)}
+  for(const[id,k]of[['srvSearch','search'],['srvMap','map']]){$(id).value=SERVERS[k];$(id).onchange=()=>{const v=$(id).value.trim();if(/^https:\/\//.test(v)){SERVERS[k]=v;try{localStorage.setItem('linewright-servers',JSON.stringify(SERVERS))}catch(e){}}else $(id).value=SERVERS[k]}}
+  mapNote()}
+
 /* ---------- app ---------- */
 const $=id=>document.getElementById(id);
 const PAPERS={a5:[148,210],a4:[210,297],a3:[297,420],sq:[1000,1000]};
 const PALETTES={'Black ink':['#161616','#161616','#161616','#161616','#fbf8f1'],'Surveyor':['#1d1d1b','#8a5a3b','#2469a6','#4f7d46','#f6f1e4'],
  'Blueprint':['#eef4ff','#9fc3ff','#cfe0ff','#ffffff','#163a6b'],'Sunset':['#3a2140','#d1495b','#ed8b00','#00798c','#fdf3e3'],
  'Neon night':['#ff4fa3','#35e0d0','#ffd23f','#b28dff','#101018'],'Oxblood & gold':['#6e1423','#b08d28','#1f3a3d','#8a8174','#f4efe6'],
- 'Sea glass':['#12355b','#2a9d8f','#5b8fb9','#e07a5f','#f5f7f2'],'White on black':['#f2f2f2','#d9d9d9','#bfbfbf','#ffffff','#111111']};
+ 'Sea glass':['#12355b','#2a9d8f','#5b8fb9','#e07a5f','#f5f7f2'],'Copper & indigo':['#b4502c','#d9a05a','#263a86','#7d2f22','#eef3f8'],'White on black':['#f2f2f2','#d9d9d9','#bfbfbf','#ffffff','#111111']};
 const DEF={style:'city',seed:'harbour-42',size:'a4',cw:400,ch:600,land:false,margin:12,border:'double',fscale:1,palette:'Surveyor',
  pens:PALETTES.Surveyor.slice(0,4),widths:[.4,.3,.3,.3],paper:PALETTES.Surveyor[4],
  title:'',tfont:'serif',tsize:12,talign:'center',tback:'frame',tx:50,ty:88,ttrack:.15,tpen:0,
@@ -1276,7 +1468,7 @@ function stats(){const{draw,travel,count}=doc.stats,sec=draw/25+travel/80+count*
   $('stats').textContent=`${doc.w} × ${doc.h} mm · ${count.toLocaleString()} paths · ${(draw/1000).toFixed(1)} m of line · roughly ${hrs?hrs+' h ':''}${min} min to plot`}
 let timer=0,refit=true;
 function update(fitAfter){refit=refit||fitAfter;stopAnim();clearTimeout(timer);$('busy').style.display='block';
-  timer=setTimeout(()=>{try{compose();stats();if(refit){refit=false;fit()}else render()}catch(e){console.error(e);$('stats').textContent='Could not draw that combination: '+e.message}$('busy').style.display='none';persist()},60)}
+  timer=setTimeout(()=>{try{compose();stats();mapNote();if(refit){refit=false;fit()}else render()}catch(e){console.error(e);$('stats').textContent='Could not draw that combination: '+e.message}$('busy').style.display='none';persist()},60)}
 function stopAnim(){animN=null;$('anim').textContent='Watch it plot'}
 $('anim').onclick=()=>{if(animN!==null){stopAnim();render();return}animN=0;$('anim').textContent='Stop';const total=doc.stats.count,t0=performance.now();
   const tick=t=>{if(animN===null)return;animN=Math.ceil((t-t0)/9000*total);if(animN>=total){stopAnim();render();return}render();requestAnimationFrame(tick)};requestAnimationFrame(tick)};
@@ -1300,7 +1492,8 @@ $('fit').onclick=fit;addEventListener('resize',fit);
 function buildStyles(){$('styles').innerHTML='';let group='';for(const g of GENERATORS){if(g.group&&g.group!==group){group=g.group;const t=document.createElement('div');t.className='group';t.textContent=group;$('styles').appendChild(t)}const b=document.createElement('button');b.textContent=g.name;b.className=g.id===st.style?'on':'';b.onclick=()=>{st.style=g.id;sync();update()};$('styles').appendChild(b)}$('blurb').textContent=gen().blurb}
 function buildParams(){const box_=$('params'),o=params();box_.innerHTML='';
   if(!gen().params.length)box_.innerHTML='<div class="hint">Open “Words” below and start writing.</div>';
-  for(const d of gen().params){const l=document.createElement('label');
+  if(gen().id==='place')mapPanel(box_);
+  for(const d of gen().params){if(d.type==='hidden')continue;const l=document.createElement('label');
     if(d.type==='text'){l.innerHTML=`${d.label}<textarea rows="3" maxlength="60"></textarea>`;const i=l.querySelector('textarea');i.value=o[d.k];i.oninput=()=>{o[d.k]=i.value;update()}}
     else if(d.type==='check'){l.className='row';l.innerHTML=`${d.label}<input type="checkbox">`;const i=l.querySelector('input');i.checked=o[d.k];i.onchange=()=>{o[d.k]=i.checked;update()}}
     else if(d.type==='select'){l.innerHTML=`${d.label}<select>${Object.entries(d.options).map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select>`;const i=l.querySelector('select');i.value=o[d.k];i.onchange=()=>{o[d.k]=i.value;update()}}
@@ -1329,8 +1522,8 @@ for(const k of FIELDS){const e=$(k);const on=()=>{st[k]=e.type==='checkbox'?e.ch
 const WORDS=['amber','atlas','arch','brass','cedar','cobalt','delta','ember','fjord','gable','harbour','indigo','juniper','lantern','meridian','nave','onyx','pier','quartz','rivet','spire','tide','vault','willow'];
 const newSeed=()=>`${WORDS[Math.floor(Math.random()*WORDS.length)]}-${WORDS[Math.floor(Math.random()*WORDS.length)]}-${Math.floor(Math.random()*90+10)}`;
 $('reseed').onclick=()=>{st.seed=newSeed();$('seed').value=st.seed;update()};
-$('surprise').onclick=()=>{const list=GENERATORS.filter(g=>g.id!=='blank'),g=list[Math.floor(Math.random()*list.length)];st.style=g.id;st.seed=newSeed();
-  const o=params();for(const d of g.params){if(d.type==='text')continue;if(d.type==='check'){if(d.k!=='labels')o[d.k]=Math.random()<.6}else if(d.type==='select'){const k=Object.keys(d.options);o[d.k]=k[Math.floor(Math.random()*k.length)]}
+$('surprise').onclick=()=>{const list=GENERATORS.filter(g=>g.id!=='blank'&&g.id!=='place'),g=list[Math.floor(Math.random()*list.length)];st.style=g.id;st.seed=newSeed();
+  const o=params();for(const d of g.params){if(d.type==='text'||d.type==='hidden')continue;if(d.type==='check'){if(d.k!=='labels')o[d.k]=Math.random()<.6}else if(d.type==='select'){const k=Object.keys(d.options);o[d.k]=k[Math.floor(Math.random()*k.length)]}
     else{ /* stay near the sensible middle */ const t=Math.random()*.7-.35,v=d.def+t*(t<0?d.def-d.min:d.max-d.def);o[d.k]=clamp(Math.round(v/d.step)*d.step,d.min,d.max);o[d.k]=+o[d.k].toFixed(2)}}
   const names=Object.keys(PALETTES);st.palette=names[Math.floor(Math.random()*names.length)];st.pens=PALETTES[st.palette].slice(0,4);st.paper=PALETTES[st.palette][4];sync();update()};
 
